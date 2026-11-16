@@ -100,6 +100,7 @@ fun LibraryScreen(vm: AppViewModel, incomingUrl: String?, onIncomingUrlConsumed:
     val preview by vm.preview.collectAsStateWithLifecycle()
     val previewResolving by vm.previewResolving.collectAsStateWithLifecycle()
     var addingItem by remember { mutableStateOf<PlaylistItem?>(null) }
+    val addedUrls = remember(tracks) { tracks.mapNotNull { it.remoteUrl }.toSet() }
     DisposableEffect(Unit) { onDispose { vm.stopPreview() } }
 
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
@@ -218,7 +219,7 @@ fun LibraryScreen(vm: AppViewModel, incomingUrl: String?, onIncomingUrlConsumed:
             playlistSection(
                 playlists = playlists,
                 query = query,
-                addedUrls = remember(tracks) { tracks.mapNotNull { it.remoteUrl }.toSet() },
+                addedUrls = addedUrls,
                 playingKey = preview.key?.takeIf { !preview.loading },
                 loadingKey = previewResolving ?: preview.key?.takeIf { preview.loading },
                 actions = PlaylistActions(
