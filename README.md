@@ -5,6 +5,7 @@ App Android per gestire musiche ed effetti sonori durante le sessioni di D&D.
 ## Funzioni
 
 - **Libreria**: importa file audio dal telefono, oppure aggiungi un link (YouTube e centinaia di altri siti tramite yt-dlp, o link diretti a mp3/ogg/…) da **riprodurre in streaming** o da **scaricare e salvare in locale**. Puoi anche usare *Condividi → D&D Soundboard* direttamente dall'app YouTube.
+- **Playlist YouTube**: incollando il link di una playlist viene salvata nella Libreria come elenco a tendina (resta anche dopo aver chiuso l'app). Nessuna traccia viene scaricata in automatico: ascolti l'anteprima con ▶ e aggiungi quelle che vuoi con **+**, in streaming o scaricate.
 - **Riproduzione multipla**: tutte le tracce possono suonare contemporaneamente, ognuna con il proprio volume. Musiche in loop, effetti one‑shot.
 - **Dissolvenze**: avvio e stop con fade in/fade out (durata regolabile 0–10 s), per una traccia o per più tracce insieme; "Stop tutto (fade)" e "Stop immediato".
 - **Soundboard**: griglia di tasti rapidi (più schede, 2–6 colonne). Ogni tasto ha traccia, emoji, testo e colore. Tocca per suonare, tieni premuto per modificare.

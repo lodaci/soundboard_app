@@ -3,6 +3,9 @@ package it.lodaci.soundboard.remote
 import android.content.Context
 import android.net.Uri
 import it.lodaci.soundboard.data.AudioMeta
+import it.lodaci.soundboard.data.PlaylistDao
+import it.lodaci.soundboard.data.PlaylistItem
+import it.lodaci.soundboard.data.SavedPlaylist
 import it.lodaci.soundboard.data.SourceType
 import it.lodaci.soundboard.data.Track
 import it.lodaci.soundboard.data.TrackDao
@@ -35,6 +38,7 @@ class LinkTasks(
     private val youtube: YouTubeExtractor,
     private val http: HttpDownloader,
     private val trackDao: TrackDao,
+    private val playlistDao: PlaylistDao,
 ) {
     data class Task(
         val id: String,
@@ -63,7 +67,7 @@ class LinkTasks(
         scope.launch(Dispatchers.IO) {
             try {
                 if (existing == null && YouTube.isPlaylistOnly(url)) {
-                    importPlaylist(id, url, kind, download)
+                    savePlaylist(id, url)
                 } else {
                     val title = importSingle(
                         url, kind, download, existing,
@@ -120,39 +124,48 @@ class LinkTasks(
         }
     }
 
-    private suspend fun importPlaylist(id: String, url: String, kind: TrackKind, download: Boolean) {
+    /**
+     * Salva una playlist YouTube (solo l'elenco): nessuna traccia viene aggiunta o scaricata.
+     * Se la playlist è già salvata la aggiorna, mantenendo lo stato aperto/chiuso.
+     */
+    private suspend fun savePlaylist(id: String, url: String) {
         updateTask(id) { it.copy(status = "Lettura della playlist…") }
         val playlist = youtube.playlist(url)
         if (playlist.entries.isEmpty()) error("La playlist è vuota o privata")
-        updateTask(id) { it.copy(title = "Playlist: ${playlist.title}") }
-        var ok = 0
-        var skipped = 0
-        playlist.entries.forEachIndexed { i, entry ->
-            updateTask(id) {
-                it.copy(
-                    status = "${i + 1} / ${playlist.entries.size}: ${entry.title}",
-                    progress = if (download) -1f else i * 100f / playlist.entries.size,
-                )
-            }
+        val existing = playlistDao.findByUrl(url)
+        val playlistId = if (existing != null) {
+            playlistDao.update(
+                existing.copy(title = playlist.title, itemCount = playlist.entries.size, updatedAt = System.currentTimeMillis())
+            )
+            existing.id
+        } else {
+            playlistDao.insert(SavedPlaylist(url = url, title = playlist.title, itemCount = playlist.entries.size))
+        }
+        playlistDao.replaceItems(
+            playlistId,
+            playlist.entries.mapIndexed { i, e -> PlaylistItem(playlistId, i, e.url, e.title, e.durationMs) },
+        )
+        _events.tryEmit(
+            (if (existing != null) "Playlist aggiornata" else "Playlist salvata") +
+                ": ${playlist.title} (${playlist.entries.size} tracce)"
+        )
+    }
+
+    /** Rilegge da YouTube una playlist salvata. */
+    fun refreshPlaylist(playlist: SavedPlaylist) {
+        val id = UUID.randomUUID().toString()
+        _tasks.update { it + Task(id, playlist.url, "Playlist: ${playlist.title}", download = false) }
+        scope.launch(Dispatchers.IO) {
             try {
-                importSingle(
-                    entry.url, kind, download, null,
-                    onTitle = {},
-                    onProgress = { p ->
-                        updateTask(id) { it.copy(progress = (i + p / 100f) * 100f / playlist.entries.size) }
-                    },
-                )
-                ok++
+                savePlaylist(id, playlist.url)
+                _tasks.update { list -> list.filterNot { it.id == id } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                skipped++ // video privato/non disponibile: si va avanti
+                val (msg, detail) = friendlyError(e)
+                updateTask(id) { it.copy(error = msg, errorDetail = detail) }
             }
         }
-        _events.tryEmit(
-            "Playlist \"${playlist.title}\": $ok tracce aggiunte" + if (skipped > 0) ", $skipped saltate" else ""
-        )
-        if (ok == 0) error("Nessun video della playlist è stato importato")
     }
 
     /** Importa un singolo link e restituisce il titolo. */

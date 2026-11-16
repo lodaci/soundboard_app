@@ -23,7 +23,7 @@ class YouTubeExtractor(client: OkHttpClient) {
         val contentLength: Long,
     )
 
-    data class PlaylistEntry(val title: String, val url: String)
+    data class PlaylistEntry(val title: String, val url: String, val durationMs: Long = 0)
     data class Playlist(val title: String, val entries: List<PlaylistEntry>)
 
     init {
@@ -62,11 +62,11 @@ class YouTubeExtractor(client: OkHttpClient) {
     suspend fun playlist(url: String, max: Int = 500): Playlist = withContext(Dispatchers.IO) {
         val service = ServiceList.YouTube
         val info = PlaylistInfo.getInfo(service, url)
-        val entries = info.relatedItems.map { PlaylistEntry(it.name, it.url) }.toMutableList()
+        val entries = info.relatedItems.map { PlaylistEntry(it.name, it.url, it.duration.coerceAtLeast(0) * 1000) }.toMutableList()
         var page: Page? = info.nextPage
         while (Page.isValid(page) && entries.size < max) {
             val more = PlaylistInfo.getMoreItems(service, url, page)
-            entries += more.items.map { PlaylistEntry(it.name, it.url) }
+            entries += more.items.map { PlaylistEntry(it.name, it.url, it.duration.coerceAtLeast(0) * 1000) }
             page = more.nextPage
         }
         Playlist(info.name ?: "Playlist", entries.take(max))

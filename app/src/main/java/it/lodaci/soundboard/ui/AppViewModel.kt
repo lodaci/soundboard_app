@@ -9,6 +9,9 @@ import it.lodaci.soundboard.SoundboardApp
 import it.lodaci.soundboard.data.AudioMeta
 import it.lodaci.soundboard.data.Board
 import it.lodaci.soundboard.data.Pad
+import it.lodaci.soundboard.data.PlaylistItem
+import it.lodaci.soundboard.data.SavedPlaylist
+import it.lodaci.soundboard.playback.PreviewPlayer
 import it.lodaci.soundboard.data.SourceType
 import it.lodaci.soundboard.data.Track
 import it.lodaci.soundboard.data.TrackKind
@@ -20,6 +23,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +49,68 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val messages: Flow<String> = merge(localMessages, mixer.errors, c.linkTasks.events)
 
     fun padsFor(boardId: Long): Flow<List<Pad>> = padDao.observeForBoard(boardId)
+
+    // ---- Playlist YouTube salvate ----
+
+    data class PlaylistWithItems(val playlist: SavedPlaylist, val items: List<PlaylistItem>)
+
+    private val playlistDao = c.db.playlistDao()
+
+    val playlists: StateFlow<List<PlaylistWithItems>> =
+        combine(playlistDao.observePlaylists(), playlistDao.observeItems()) { lists, items ->
+            val byList = items.groupBy { it.playlistId }
+            lists.map { PlaylistWithItems(it, byList[it.id].orEmpty()) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val preview: StateFlow<PreviewPlayer.State> = c.preview.state
+
+    /** chiave dell'anteprima di cui si sta ancora cercando lo stream */
+    private val _previewResolving = MutableStateFlow<String?>(null)
+    val previewResolving: StateFlow<String?> = _previewResolving
+
+    fun setPlaylistExpanded(playlist: SavedPlaylist, expanded: Boolean) {
+        viewModelScope.launch { playlistDao.setExpanded(playlist.id, expanded) }
+    }
+
+    fun refreshPlaylist(playlist: SavedPlaylist) = c.linkTasks.refreshPlaylist(playlist)
+
+    fun deletePlaylist(playlist: SavedPlaylist) {
+        c.preview.stop()
+        viewModelScope.launch { playlistDao.delete(playlist.id) }
+    }
+
+    fun addPlaylistItem(item: PlaylistItem, kind: TrackKind, download: Boolean) =
+        c.linkTasks.add(item.videoUrl, kind, download)
+
+    fun previewPlaylistItem(item: PlaylistItem) {
+        val key = "pl:${item.playlistId}:${item.position}"
+        if (c.preview.state.value.key == key || _previewResolving.value == key) {
+            c.preview.stop()
+            _previewResolving.value = null
+            return
+        }
+        c.preview.stop()
+        _previewResolving.value = key
+        viewModelScope.launch {
+            try {
+                val url = withContext(Dispatchers.IO) {
+                    runCatching { c.youtube.video(item.videoUrl).audioUrl }
+                        .getOrElse { e -> runCatching { c.ytdlp.streamUrl(item.videoUrl) }.getOrElse { throw e } }
+                }
+                if (_previewResolving.value == key) c.preview.toggle(key, url, emptyMap())
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                localMessages.tryEmit("Anteprima non disponibile: " + LinkTasks.friendlyError(e).first)
+            } finally {
+                if (_previewResolving.value == key) _previewResolving.value = null
+            }
+        }
+    }
+
+    fun stopPreview() {
+        _previewResolving.value = null
+        c.preview.stop()
+    }
 
     // ---- Libreria ----
 

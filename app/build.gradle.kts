@@ -86,6 +86,11 @@ dependencies {
     testImplementation(libs.org.json)
 }
 
+ksp {
+    // schema del DB esportato: serve a MigrationSchemaTest per verificare le migrazioni
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // Test di rete (YouTube reale): ./gradlew testDebugUnitTest -PnetworkTests=true
 tasks.withType<Test>().configureEach {
     systemProperty("networkTests", (project.findProperty("networkTests") ?: "false").toString())

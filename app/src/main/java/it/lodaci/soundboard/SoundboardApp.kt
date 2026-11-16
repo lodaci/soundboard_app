@@ -46,7 +46,7 @@ class AppContainer(app: Application) {
     val mixer = MixerEngine(app, resolver, settings)
     val catalog = CatalogRepository(http, settings)
     val preview = PreviewPlayer(app)
-    val linkTasks = LinkTasks(app, appScope, ytdlp, youtube, downloader, db.trackDao())
+    val linkTasks = LinkTasks(app, appScope, ytdlp, youtube, downloader, db.trackDao(), db.playlistDao())
 
     init {
         ytdlp.warmUp()

@@ -61,3 +61,29 @@ data class Pad(
         const val DEFAULT_PAD_COLOR: Int = 0xFF3A3150.toInt()
     }
 }
+
+/** Playlist YouTube salvata: le voci si vedono nella Libreria e si aggiungono una per una. */
+@Entity(tableName = "playlists", indices = [Index(value = ["url"], unique = true)])
+data class SavedPlaylist(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val url: String,
+    val title: String,
+    val expanded: Boolean = true,
+    val itemCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+    tableName = "playlist_items",
+    primaryKeys = ["playlistId", "position"],
+    foreignKeys = [
+        ForeignKey(entity = SavedPlaylist::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class PlaylistItem(
+    val playlistId: Long,
+    val position: Int,
+    val videoUrl: String,
+    val title: String,
+    val durationMs: Long = 0,
+)

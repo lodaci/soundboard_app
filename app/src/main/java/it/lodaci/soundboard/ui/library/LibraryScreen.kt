@@ -63,6 +63,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import it.lodaci.soundboard.data.PlaylistItem
+import it.lodaci.soundboard.remote.YouTube
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +96,11 @@ fun LibraryScreen(vm: AppViewModel, incomingUrl: String?, onIncomingUrlConsumed:
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val voices by vm.voices.collectAsStateWithLifecycle()
     val tasks by vm.linkTasks.collectAsStateWithLifecycle()
+    val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val preview by vm.preview.collectAsStateWithLifecycle()
+    val previewResolving by vm.previewResolving.collectAsStateWithLifecycle()
+    var addingItem by remember { mutableStateOf<PlaylistItem?>(null) }
+    DisposableEffect(Unit) { onDispose { vm.stopPreview() } }
 
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -206,7 +215,31 @@ fun LibraryScreen(vm: AppViewModel, incomingUrl: String?, onIncomingUrlConsumed:
                 }
             }
             items(tasks, key = { "task-" + it.id }) { task -> TaskCard(task, onDismiss = { vm.dismissTask(task.id) }) }
-            if (tracks.isEmpty()) {
+            playlistSection(
+                playlists = playlists,
+                query = query,
+                addedUrls = remember(tracks) { tracks.mapNotNull { it.remoteUrl }.toSet() },
+                playingKey = preview.key?.takeIf { !preview.loading },
+                loadingKey = previewResolving ?: preview.key?.takeIf { preview.loading },
+                actions = PlaylistActions(
+                    onToggle = { vm.setPlaylistExpanded(it, !it.expanded) },
+                    onRefresh = { vm.refreshPlaylist(it) },
+                    onDelete = { vm.deletePlaylist(it) },
+                    onPreview = { vm.previewPlaylistItem(it) },
+                    onAdd = { addingItem = it },
+                ),
+            )
+            if (playlists.isNotEmpty() && tracks.isNotEmpty()) {
+                item(key = "tracks-header") {
+                    Text(
+                        "Tracce",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+            }
+            if (tracks.isEmpty() && playlists.isEmpty()) {
                 item {
                     Text(
                         "La libreria è vuota.\nTocca \"Aggiungi\" per importare file audio dal telefono o incollare un link YouTube.",
@@ -251,6 +284,12 @@ fun LibraryScreen(vm: AppViewModel, incomingUrl: String?, onIncomingUrlConsumed:
             onDismiss = { linkDialog = null },
             onConfirm = { url, kind, download -> vm.addLink(url, kind, download); linkDialog = null },
         )
+    }
+    addingItem?.let { item ->
+        AddPlaylistItemDialog(item, onDismiss = { addingItem = null }) { kind, download ->
+            vm.addPlaylistItem(item, kind, download)
+            addingItem = null
+        }
     }
     editing?.let { t ->
         TrackEditDialog(t, onDismiss = { editing = null }, onSave = { vm.updateTrack(it); editing = null })
@@ -371,7 +410,7 @@ private fun TaskCard(task: LinkTasks.Task, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun KindSelector(kind: TrackKind, onChange: (TrackKind) -> Unit) {
+internal fun KindSelector(kind: TrackKind, onChange: (TrackKind) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         listOf(TrackKind.MUSIC to "Musica (loop)", TrackKind.SFX to "Effetto sonoro").forEachIndexed { i, (k, label) ->
             SegmentedButton(
@@ -406,6 +445,7 @@ private fun LinkDialog(initial: String, onDismiss: () -> Unit, onConfirm: (Strin
     var kind by remember { mutableStateOf(TrackKind.MUSIC) }
     val clipboard = LocalClipboardManager.current
     val valid = url.trim().startsWith("http://") || url.trim().startsWith("https://")
+    val isPlaylist = valid && YouTube.isPlaylistOnly(url)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Aggiungi da link") },
@@ -422,6 +462,18 @@ private fun LinkDialog(initial: String, onDismiss: () -> Unit, onConfirm: (Strin
                         }
                     },
                 )
+                if (isPlaylist) {
+                    Text(
+                        "È una playlist: verrà salvata nella Libreria come elenco a tendina. " +
+                            "Le tracce non vengono scaricate né aggiunte: scegli tu quali con il tasto +.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = { onConfirm(url, kind, false) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null)
+                        Text("  Salva playlist")
+                    }
+                } else {
                 KindSelector(kind) { kind = it }
                 Text(
                     "Streaming: non occupa spazio ma serve internet durante la sessione.\n" +
@@ -437,6 +489,7 @@ private fun LinkDialog(initial: String, onDismiss: () -> Unit, onConfirm: (Strin
                         Icon(Icons.Default.Download, null)
                         Text(" Scarica")
                     }
+                }
                 }
             }
         },
